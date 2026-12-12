@@ -46,12 +46,12 @@ export default function DiagnosticsPage() {
     vibrationEnabled: preferences.vibrationEnabled,
   })
 
-  const load = useCallback(async (probe: boolean) => {
+  const load = useCallback(async () => {
     setBusy(true)
     try {
       const [h, q] = await Promise.all([
         fetch("/api/health", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch(`/api/qwen/status${probe ? "?probe=1" : ""}`, { cache: "no-store" }).then((r) =>
+        fetch("/api/qwen/status", { cache: "no-store" }).then((r) =>
           r.ok ? r.json() : null,
         ),
       ])
@@ -65,7 +65,7 @@ export default function DiagnosticsPage() {
   }, [])
 
   useEffect(() => {
-    void load(false)
+    void load()
   }, [load])
 
   return (
@@ -75,12 +75,12 @@ export default function DiagnosticsPage() {
           <Kicker>Diagnostics</Kicker>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">System status</h1>
           <p className="mt-1 text-pretty text-xs leading-relaxed text-muted-foreground">
-            Live probes only. A green dot here means the check succeeded just now.
+            Configuration summary only — no live provider probe is made from this screen.
           </p>
         </div>
-        <Button variant="primary" onClick={() => load(true)} disabled={busy}>
+        <Button variant="primary" onClick={() => load()} disabled={busy}>
           <RefreshCw className={cn("size-3.5", busy && "animate-spin")} aria-hidden />
-          {busy ? "Probing" : "Probe services"}
+          {busy ? "Refreshing" : "Refresh status"}
         </Button>
       </header>
 
@@ -162,7 +162,7 @@ export default function DiagnosticsPage() {
               </ul>
             ) : (
               <p className="mt-3 text-[11px] text-muted-foreground">
-                Not probed yet — press “Probe services” to make a real call.
+                Live credential probing is disabled; verify with a real authorised transcription or answer request.
               </p>
             )}
 

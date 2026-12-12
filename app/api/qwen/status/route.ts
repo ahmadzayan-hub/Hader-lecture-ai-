@@ -1,16 +1,29 @@
-import { noStore } from "@/lib/server/api"
-import { pingQwen, readQwenConfig } from "@/lib/server/qwen"
+import { errorResponse, noStore } from "@/lib/server/api"
+import { checkProviderAccess } from "@/lib/server/provider-auth"
+import { readQwenConfig } from "@/lib/server/qwen"
+import { clientKey, rateLimit } from "@/lib/server/rate-limit"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 /**
- * Non-secret Qwen configuration summary + live credential check.
- * Powers the Settings screen. Reports only what actually succeeded.
+ * Non-secret Qwen configuration summary. Powers the Settings screen.
+ *
+ * The former `?probe=1` live credential check was removed: an unauthenticated
+ * request must not be able to trigger paid-provider calls or learn provider
+ * configuration. `probe` is always null; verify credentials with a real,
+ * authorised transcription/answer request instead.
  */
 export async function GET(request: Request) {
-  const url = new URL(request.url)
-  const probe = url.searchParams.get("probe") === "1"
+  const limit = rateLimit(clientKey(request, "qwen-status"), 30, 60_000)
+  if (!limit.allowed) {
+    return errorResponse(429, "RATE_LIMITED", "Too many status requests.", {
+      retryAfterSeconds: limit.retryAfterSeconds,
+    })
+  }
+
+  const denied = checkProviderAccess(request)
+  if (denied) return errorResponse(denied.status, denied.code, denied.message)
 
   const cfg = readQwenConfig()
   if (!cfg.ok) {
@@ -26,7 +39,7 @@ export async function GET(request: Request) {
     })
   }
 
-  const summary = {
+  return noStore({
     configured: true,
     missing: [] as string[],
     provider: "Qwen",
@@ -34,17 +47,6 @@ export async function GET(request: Request) {
     asrModel: cfg.config.asrModel,
     textModel: cfg.config.textModel,
     workspaceConfigured: Boolean(cfg.config.workspaceId),
-  }
-
-  if (!probe) return noStore({ ...summary, probe: null })
-
-  const [text, asr] = await Promise.all([pingQwen("text"), pingQwen("asr")])
-  return noStore({
-    ...summary,
-    probe: {
-      checkedAt: new Date().toISOString(),
-      text: { ok: text.ok, latencyMs: text.latencyMs, detail: text.detail, model: text.model },
-      asr: { ok: asr.ok, latencyMs: asr.latencyMs, detail: asr.detail, model: asr.model },
-    },
+    probe: null,
   })
 }
