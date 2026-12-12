@@ -1,5 +1,6 @@
 import { answerRequestSchema, answerSchema } from "@/lib/schemas"
 import { errorResponse, handleRouteError, noStore, parseBody } from "@/lib/server/api"
+import { checkProviderAccess } from "@/lib/server/provider-auth"
 import { clientKey, rateLimit } from "@/lib/server/rate-limit"
 import { completeText, extractJson } from "@/lib/server/qwen"
 
@@ -16,12 +17,15 @@ Reply with ONLY JSON: {"short":"","extended":"","keyPoints":[],"grounded":true}`
 
 /** "Help me answer" — small, contextual request. Never sends the full lecture. */
 export async function POST(request: Request) {
-  const limit = rateLimit(clientKey(request, "answer"), 20, 60_000)
+  const limit = rateLimit(clientKey(request, "answer"), 10, 60_000)
   if (!limit.allowed) {
     return errorResponse(429, "RATE_LIMITED", "Too many answer requests.", {
       retryAfterSeconds: limit.retryAfterSeconds,
     })
   }
+
+  const denied = checkProviderAccess(request)
+  if (denied) return errorResponse(denied.status, denied.code, denied.message)
 
   const parsed = await parseBody(request, answerRequestSchema)
   if (!parsed.ok) return parsed.response
